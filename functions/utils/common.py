@@ -31,6 +31,11 @@ ZOOM_API_KEY = env("ZOOM_API_KEY")
 ZOOM_API_SECRET = env("ZOOM_API_SECRET")
 APIGEE_KEY = env("APIGEE_KEY")
 TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+# (connect, read) seconds for every outbound HTTP request. requests has no
+# default timeout, so a stalled server would otherwise hang the Lambda until
+# it is killed. The read timeout is per socket read, not for the whole
+# response, so it does not limit long streamed downloads.
+REQUESTS_TIMEOUT = (10, 60)
 PIPELINE_STATUS_TABLE = env("PIPELINE_STATUS_TABLE")
 RECORDING_EVENTS_TABLE = env("RECORDING_EVENTS_TABLE")
 CLASS_SCHEDULE_TABLE = env("CLASS_SCHEDULE_TABLE")
@@ -203,11 +208,11 @@ def zoom_api_request(
 
     while True:
         try:
-            r = requests.get(url, headers=headers)
+            r = requests.get(url, headers=headers, timeout=REQUESTS_TIMEOUT)
             break
         except (
             requests.exceptions.ConnectionError,
-            requests.exceptions.ConnectTimeout,
+            requests.exceptions.Timeout,
         ) as e:
             if retries > 0:
                 logger.warning(f"Connection Error: {e}")

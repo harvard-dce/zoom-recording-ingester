@@ -1,6 +1,7 @@
 from .common import (
     getenv,
     TIMESTAMP_FORMAT,
+    REQUESTS_TIMEOUT,
     zoom_api_request,
     setup_logging,
     retrieve_schedule,

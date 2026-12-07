@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [unreleased]
 
+### Security
+
+- Security update (2026-12-07). Upgrades for the deployed Lambda
+  dependencies (`functions/requirements.txt`): pyjwt 2.12.1 → 2.15.1,
+  cryptography 48.0.0 → 51.0.1, pyasn1 0.6.3 → 0.6.5, urllib3 2.7.0 → 2.8.0,
+  httplib2 0.31.2 → 0.32.1, certifi 2026.5.20 → 2026.11.20.
+- Dev/CLI tools: awscli 1.45.11 → 1.46.3, black 26.5.1 → 26.12.0,
+  virtualenv 21.3.3 → 21.16.0 (with packaging, distlib, python-discovery).
+- Not upgraded (major versions): oauthlib 3 → 4 (its CVEs are in server-side
+  flows ZIP doesn't use) and filelock 3 → 4 (dev only).
+
+### Fixed
+
+- Every outbound `requests` call now has a timeout
+  (`utils.REQUESTS_TIMEOUT`, 10s connect / 60s per read), so a stalled
+  Zoom, Slack or webhook endpoint can't hang a Lambda until it is killed.
+  `zoom_api_request` now also retries read timeouts.
+
 ## [4.5.1 - 2026-09-02]
 
 ### Fixed
