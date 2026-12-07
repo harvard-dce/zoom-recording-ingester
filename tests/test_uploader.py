@@ -115,6 +115,16 @@ def test_opencast_unreachable(
     )
 
 
+def test_oc_api_request_timeout(mocker):
+    session = mocker.patch.object(uploader, "SESSION")
+    uploader.oc_api_request("GET", "/series/abc.json")
+    assert session.request.call_args.kwargs["timeout"] == (
+        uploader.REQUESTS_TIMEOUT
+    )
+    uploader.oc_api_request("POST", "/ingest", timeout=(1, 2))
+    assert session.request.call_args.kwargs["timeout"] == (1, 2)
+
+
 def test_first_ingest_mpid_from_uuid(mocker):
     mock_uuid = "mock_uuid"
     upload_data = {"uuid": mock_uuid, "allow_multiple_ingests": False}

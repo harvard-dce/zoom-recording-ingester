@@ -3,7 +3,7 @@ import requests
 from os import getenv as env
 from urllib.parse import urlparse, parse_qs, quote
 from utils import (
-    REQUESTS_TIMEOUT,
+    API_REQUEST_TIMEOUT,
     zoom_api_request,
     setup_logging,
     PipelineStatus,
@@ -169,7 +169,7 @@ def handler(event, context):
             headers={
                 "Content-type": "application/json",
             },
-            timeout=REQUESTS_TIMEOUT,
+            timeout=API_REQUEST_TIMEOUT,
         )
         r.raise_for_status()
         if r.status_code == 204:

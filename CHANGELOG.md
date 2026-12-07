@@ -20,10 +20,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Every outbound `requests` call now has a timeout
-  (`utils.REQUESTS_TIMEOUT`, 10s connect / 60s per read), so a stalled
-  Zoom, Slack or webhook endpoint can't hang a Lambda until it is killed.
-  `zoom_api_request` now also retries read timeouts.
+- Every outbound HTTP request now has a timeout, so a stalled Zoom, Slack,
+  webhook or Opencast endpoint can't hang a Lambda until it is killed:
+  - Slack and on-demand (30s Lambdas): `utils.API_REQUEST_TIMEOUT`
+    (3s connect / 5s per read). `zoom_api_request` also retries read
+    timeouts, within a 16s retry budget, and makes a new Zoom JWT for
+    every attempt.
+  - Downloader and uploader (900s Lambdas): `utils.REQUESTS_TIMEOUT`
+    (10s / 60s), now also the default in `oc_api_request`. The Opencast
+    `addMediaPackage` ingest overrides it with a 780s read timeout,
+    because Opencast fetches the tracks before it responds.
 
 ## [4.5.1 - 2026-09-02]
 

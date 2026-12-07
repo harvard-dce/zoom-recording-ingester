@@ -11,6 +11,7 @@ from datetime import datetime
 from hashlib import md5
 from uuid import UUID, uuid4
 from utils import (
+    REQUESTS_TIMEOUT,
     setup_logging,
     TIMESTAMP_FORMAT,
     PipelineStatus,
@@ -41,6 +42,10 @@ aws_lambda = boto3.client("lambda")
 sqs = boto3.resource("sqs")
 
 UPLOAD_OP_TYPES = ["track", "uri-track"]
+# addMediaPackage makes Opencast fetch the mediaUri tracks before it answers,
+# so a large recording can be silent for minutes. Give it a long read timeout
+# that still ends before the uploader's 900s Lambda limit.
+INGEST_TIMEOUT = (10, 780)
 SESSION = None
 
 
@@ -54,6 +59,7 @@ class InvalidOpencastSeriesId(Exception):
 
 def oc_api_request(method, endpoint, **kwargs):
     url = urljoin(OPENCAST_BASE_URL, endpoint)
+    kwargs.setdefault("timeout", REQUESTS_TIMEOUT)
     logger.info({"url": url, "kwargs": kwargs})
 
     try:
@@ -445,7 +451,9 @@ class Upload:
             ("zoomRecordingTimes", (None, self.recording_times)),
         )
         params.extend(file_params)
-        resp = oc_api_request("POST", endpoint, files=params)
+        resp = oc_api_request(
+            "POST", endpoint, files=params, timeout=INGEST_TIMEOUT
+        )
         logger.debug({"addMediaPackage": resp.text})
         self.workflow_xml = resp.text
 

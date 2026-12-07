@@ -1,5 +1,5 @@
 from utils import (
-    REQUESTS_TIMEOUT,
+    API_REQUEST_TIMEOUT,
     setup_logging,
     status_by_mid,
     getenv,
@@ -268,7 +268,7 @@ def slack_api_request(endpoint):
     r = requests.get(
         f"https://slack.com/api/{endpoint}",
         headers={"Authorization": f"Bearer {SLACK_API_TOKEN}"},
-        timeout=REQUESTS_TIMEOUT,
+        timeout=API_REQUEST_TIMEOUT,
     )
     r.raise_for_status()
 
@@ -314,7 +314,7 @@ def send_interaction_response(response_url, blocks, replace_original=True):
             }
         }
     )
-    r = requests.post(response_url, json=response, timeout=REQUESTS_TIMEOUT)
+    r = requests.post(response_url, json=response, timeout=API_REQUEST_TIMEOUT)
     logger.info(
         f"Response url returned status: {r.status_code} content: {str(r.content)}"
     )
