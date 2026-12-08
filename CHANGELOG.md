@@ -28,8 +28,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     every attempt.
   - Downloader and uploader (900s Lambdas): `utils.REQUESTS_TIMEOUT`
     (10s / 60s), now also the default in `oc_api_request`. The Opencast
-    `addMediaPackage` ingest overrides it with a 780s read timeout,
-    because Opencast fetches the tracks before it responds.
+    `addMediaPackage` ingest overrides it with a read timeout of up to
+    780s (Opencast fetches the tracks before it responds), capped by the
+    time left in the invocation minus 30s for error handling. With under
+    60s of read time left, the uploader doesn't start the ingest and the
+    message is retried.
 - The downloader closes and drops its cached Zoom download response after
   a failed or invalid transfer, so a retry starts a new download instead
   of reusing the failed one.
