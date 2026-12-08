@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [unreleased]
 
+### Security
+
+- Security update (2026-12-07). Upgrades for the deployed Lambda
+  dependencies (`functions/requirements.txt`): pyjwt 2.12.1 → 2.15.1,
+  cryptography 48.0.0 → 51.0.1, pyasn1 0.6.3 → 0.6.5, urllib3 2.7.0 → 2.8.0,
+  httplib2 0.31.2 → 0.32.1, certifi 2026.5.20 → 2026.11.20.
+- Dev/CLI tools: awscli 1.45.11 → 1.46.3, black 26.5.1 → 26.12.0,
+  virtualenv 21.3.3 → 21.16.0 (with packaging, distlib, python-discovery).
+- Not upgraded (major versions): oauthlib 3 → 4 (its CVEs are in server-side
+  flows ZIP doesn't use) and filelock 3 → 4 (dev only).
+
+### Fixed
+
+- Every outbound HTTP request now has a timeout, so a stalled Zoom, Slack,
+  webhook or Opencast endpoint can't hang a Lambda until it is killed:
+  - Slack and on-demand (30s Lambdas): `utils.API_REQUEST_TIMEOUT`
+    (3s connect / 5s per read). `zoom_api_request` also retries read
+    timeouts, within a 16s retry budget, and makes a new Zoom JWT for
+    every attempt.
+  - Downloader and uploader (900s Lambdas): `utils.REQUESTS_TIMEOUT`
+    (10s / 60s), now also the default in `oc_api_request`. The Opencast
+    `addMediaPackage` ingest overrides it with a read timeout of up to
+    780s (Opencast fetches the tracks before it responds), capped by the
+    time left in the invocation minus 30s for error handling. With under
+    60s of read time left, the uploader doesn't start the ingest and the
+    message is retried.
+- The downloader closes and drops its cached Zoom download response after
+  a failed or invalid transfer, so a retry starts a new download instead
+  of reusing the failed one.
+
 ## [4.5.1 - 2026-09-02]
 
 ### Fixed

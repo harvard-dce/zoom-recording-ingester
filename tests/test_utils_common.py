@@ -177,6 +177,48 @@ def test_zoom_api_request_failures():
             utils.zoom_api_request("meetings")
 
 
+def test_zoom_api_request_new_token_each_attempt(mocker):
+    utils.common.APIGEE_KEY = None
+    utils.common.ZOOM_API_KEY = "zoom_key"
+    utils.common.ZOOM_API_SECRET = "zoom_secret"
+    utils.common.ZOOM_API_BASE_URL = "https://api.zoom.us/v2/"
+    tokens = iter(["token-1", "token-2"])
+    mocker.patch.object(
+        utils.common, "gen_token", side_effect=lambda *a: next(tokens)
+    )
+    with requests_mock.mock() as req_mock:
+        req_mock.get(
+            requests_mock.ANY,
+            [
+                {"exc": requests.exceptions.ReadTimeout},
+                {"status_code": 200, "json": {}},
+            ],
+        )
+        r = utils.zoom_api_request("meetings")
+        assert r.status_code == 200
+        sent = [h.headers["Authorization"] for h in req_mock.request_history]
+        assert sent == ["Bearer token-1", "Bearer token-2"]
+
+
+def test_zoom_api_request_retry_budget():
+    utils.common.APIGEE_KEY = None
+    utils.common.ZOOM_API_KEY = "zoom_key"
+    utils.common.ZOOM_API_SECRET = "zoom_secret"
+    utils.common.ZOOM_API_BASE_URL = "https://api.zoom.us/v2/"
+    with requests_mock.mock() as req_mock:
+        req_mock.get(requests_mock.ANY, exc=requests.exceptions.ReadTimeout)
+        # fast failures: all retries fit in the default budget
+        with pytest.raises(utils.common.ZoomApiRequestError):
+            utils.zoom_api_request("meetings", retries=3)
+        assert req_mock.call_count == 4
+        # no room for another full attempt: no retry
+        with pytest.raises(utils.common.ZoomApiRequestError):
+            utils.zoom_api_request("meetings", retries=3, retry_budget=0)
+        assert req_mock.call_count == 5
+        for h in req_mock.request_history:
+            assert h.timeout == utils.API_REQUEST_TIMEOUT
+
+
 def test_buffer_minutes(monkeypatch):
     start_time = datetime.now().replace(hour=15, minute=0)
     event_day = list(utils.schedule_days.keys())[start_time.weekday()]

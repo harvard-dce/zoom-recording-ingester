@@ -115,6 +115,16 @@ def test_opencast_unreachable(
     )
 
 
+def test_oc_api_request_timeout(mocker):
+    session = mocker.patch.object(uploader, "SESSION")
+    uploader.oc_api_request("GET", "/series/abc.json")
+    assert session.request.call_args.kwargs["timeout"] == (
+        uploader.REQUESTS_TIMEOUT
+    )
+    uploader.oc_api_request("POST", "/ingest", timeout=(1, 2))
+    assert session.request.call_args.kwargs["timeout"] == (1, 2)
+
+
 def test_first_ingest_mpid_from_uuid(mocker):
     mock_uuid = "mock_uuid"
     upload_data = {"uuid": mock_uuid, "allow_multiple_ingests": False}
@@ -948,3 +958,20 @@ def test_archive_file_param_generator():
         fpg._generate_presigned_url = lambda f: f"signed-{f}"
         upload_params = fpg.generate()
         assert upload_params == expected
+
+
+def test_ingest_timeout_capped_by_remaining_time(mocker):
+    mocker.patch.object(uploader.time, "monotonic", return_value=1000.0)
+    # no deadline known (not running in a handler): the fixed timeout
+    mocker.patch.object(uploader, "INVOCATION_DEADLINE", None)
+    assert uploader.ingest_timeout() == uploader.INGEST_TIMEOUT
+    # plenty of time left: the fixed timeout
+    mocker.patch.object(uploader, "INVOCATION_DEADLINE", 1000.0 + 900)
+    assert uploader.ingest_timeout() == (10, 780)
+    # 770s left after two slow lookups: read capped to 770 - 10 - 30
+    mocker.patch.object(uploader, "INVOCATION_DEADLINE", 1000.0 + 770)
+    assert uploader.ingest_timeout() == (10, 730)
+    # too little left to ingest safely: don't start
+    mocker.patch.object(uploader, "INVOCATION_DEADLINE", 1000.0 + 90)
+    with pytest.raises(uploader.InsufficientTimeError):
+        uploader.ingest_timeout()

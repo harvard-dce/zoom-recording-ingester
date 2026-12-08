@@ -31,6 +31,19 @@ ZOOM_API_KEY = env("ZOOM_API_KEY")
 ZOOM_API_SECRET = env("ZOOM_API_SECRET")
 APIGEE_KEY = env("APIGEE_KEY")
 TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+# (connect, read) seconds for outbound HTTP requests. requests has no default
+# timeout, so a stalled server would otherwise hang the Lambda until it is
+# killed and its error handling never runs. The read timeout is per socket
+# read, not for the whole response, so it does not limit streamed downloads.
+#
+# API_REQUEST_TIMEOUT: the Slack and on-demand Lambdas (30s Lambda limit).
+# REQUESTS_TIMEOUT: the downloader and uploader (900s Lambda limit).
+API_REQUEST_TIMEOUT = (3, 5)
+REQUESTS_TIMEOUT = (10, 60)
+# zoom_api_request runs in the 30s on-demand Lambda, which afterwards posts
+# to the webhook (one more API_REQUEST_TIMEOUT). No retry starts unless a
+# full attempt still fits in this many seconds from the first attempt.
+ZOOM_API_RETRY_BUDGET = 16
 PIPELINE_STATUS_TABLE = env("PIPELINE_STATUS_TABLE")
 RECORDING_EVENTS_TABLE = env("RECORDING_EVENTS_TABLE")
 CLASS_SCHEDULE_TABLE = env("CLASS_SCHEDULE_TABLE")
@@ -179,6 +192,7 @@ def zoom_api_request(
     seconds_valid=60,
     ignore_failure=False,
     retries=3,
+    retry_budget=ZOOM_API_RETRY_BUDGET,
 ):
     if not endpoint:
         raise Exception("Call to zoom_api_request missing endpoint")
@@ -194,22 +208,27 @@ def zoom_api_request(
     url = f"{ZOOM_API_BASE_URL.rstrip('/')}/{endpoint.lstrip('/')}"
 
     if APIGEE_KEY:
-        headers = {"X-Api-Key": APIGEE_KEY}
         logger.info(f"Apigee request to {url}")
     else:
-        token = gen_token(ZOOM_API_KEY, ZOOM_API_SECRET, seconds_valid)
-        headers = {"Authorization": f"Bearer {token}"}
         logger.info(f"Zoom api request to {url}")
 
+    deadline = time.monotonic() + retry_budget
+    attempt_seconds = sum(API_REQUEST_TIMEOUT)
     while True:
+        if APIGEE_KEY:
+            headers = {"X-Api-Key": APIGEE_KEY}
+        else:
+            # new JWT for every attempt, so a retry never sends an expired one
+            token = gen_token(ZOOM_API_KEY, ZOOM_API_SECRET, seconds_valid)
+            headers = {"Authorization": f"Bearer {token}"}
         try:
-            r = requests.get(url, headers=headers)
+            r = requests.get(url, headers=headers, timeout=API_REQUEST_TIMEOUT)
             break
         except (
             requests.exceptions.ConnectionError,
-            requests.exceptions.ConnectTimeout,
+            requests.exceptions.Timeout,
         ) as e:
-            if retries > 0:
+            if retries > 0 and time.monotonic() + attempt_seconds <= deadline:
                 logger.warning(f"Connection Error: {e}")
                 retries -= 1
             else:

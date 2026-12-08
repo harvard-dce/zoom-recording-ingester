@@ -4,6 +4,7 @@ import requests
 from os import getenv as env
 from pathlib import Path
 from utils import (
+    REQUESTS_TIMEOUT,
     setup_logging,
     TIMESTAMP_FORMAT,
     retrieve_schedule,
@@ -514,7 +515,12 @@ class ZoomFile:
                 "Authorization": f"Bearer {DOWNLOAD_TOKEN}",
                 "Content-Type": "application/json",
             }
-            r = requests.get(url, headers=headers, allow_redirects=False)
+            r = requests.get(
+                url,
+                headers=headers,
+                allow_redirects=False,
+                timeout=REQUESTS_TIMEOUT,
+            )
             r.raise_for_status()
 
             # If the file has been deleted or if the request is not authorized,
@@ -606,12 +612,24 @@ class ZoomFile:
                 "Authorization": f"Bearer {DOWNLOAD_TOKEN}",
                 "Content-Type": "application/json",
             }
-            r = requests.get(url, headers=headers, stream=True)
+            r = requests.get(
+                url, headers=headers, stream=True, timeout=REQUESTS_TIMEOUT
+            )
             r.raise_for_status()
 
             self._stream = r
 
         return self._stream
+
+    def reset_stream(self):
+        """
+        Close and forget the cached download response, so the next access
+        to self.stream (e.g. a retry in upload_to_s3) opens a new download
+        instead of reusing a failed or consumed one.
+        """
+        stream = self.__dict__.pop("_stream", None)
+        if stream is not None:
+            stream.close()
 
     @property
     def file_extension(self):
@@ -694,11 +712,12 @@ class ZoomFile:
                 Key=self.s3_filename,
                 UploadId=mpu["UploadId"],
             )
+            self.reset_stream()
             raise RetryableDownloadError()
 
         if self.file_extension == "mp4":
             if not self.valid_mp4_file():
-                self.stream.close()
+                self.reset_stream()
                 raise RetryableDownloadError("MP4 failed to transfer.")
 
-        self.stream.close()
+        self.reset_stream()

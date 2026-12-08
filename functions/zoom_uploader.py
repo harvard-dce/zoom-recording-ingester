@@ -1,5 +1,6 @@
 import sys
 import json
+import time
 import boto3
 import requests
 from requests.auth import HTTPDigestAuth
@@ -11,6 +12,7 @@ from datetime import datetime
 from hashlib import md5
 from uuid import UUID, uuid4
 from utils import (
+    REQUESTS_TIMEOUT,
     setup_logging,
     TIMESTAMP_FORMAT,
     PipelineStatus,
@@ -41,7 +43,19 @@ aws_lambda = boto3.client("lambda")
 sqs = boto3.resource("sqs")
 
 UPLOAD_OP_TYPES = ["track", "uri-track"]
+# addMediaPackage makes Opencast fetch the mediaUri tracks before it answers,
+# so a large recording can be silent for minutes. Give it a long read timeout,
+# capped by the time left in the invocation (see ingest_timeout).
+INGEST_TIMEOUT = (10, 780)
+# Seconds kept free after the ingest request times out, for the failure
+# status update and session cleanup.
+INGEST_RESERVE_SECONDS = 30
+# Don't start an ingest with less read time than this: Opencast may carry on
+# after we give up, and the retried message would then ingest it again.
+MIN_INGEST_READ_SECONDS = 60
 SESSION = None
+# time.monotonic() value at which this invocation's Lambda time runs out
+INVOCATION_DEADLINE = None
 
 
 class OpencastConnectionError(Exception):
@@ -52,8 +66,30 @@ class InvalidOpencastSeriesId(Exception):
     pass
 
 
+class InsufficientTimeError(Exception):
+    pass
+
+
+def ingest_timeout():
+    """
+    INGEST_TIMEOUT, with the read timeout capped so that connecting, the
+    read and INGEST_RESERVE_SECONDS all finish before the Lambda deadline.
+    """
+    connect, read = INGEST_TIMEOUT
+    if INVOCATION_DEADLINE is None:
+        return INGEST_TIMEOUT
+    remaining = INVOCATION_DEADLINE - time.monotonic()
+    read = min(read, remaining - connect - INGEST_RESERVE_SECONDS)
+    if read < MIN_INGEST_READ_SECONDS:
+        raise InsufficientTimeError(
+            f"Only {remaining:.0f}s left in this invocation, not starting ingest"
+        )
+    return (connect, read)
+
+
 def oc_api_request(method, endpoint, **kwargs):
     url = urljoin(OPENCAST_BASE_URL, endpoint)
+    kwargs.setdefault("timeout", REQUESTS_TIMEOUT)
     logger.info({"url": url, "kwargs": kwargs})
 
     try:
@@ -78,7 +114,10 @@ def handler(event, context):
     else:
         logger.info(f"{len(messages)} upload messages in queue")
 
-    global SESSION
+    global SESSION, INVOCATION_DEADLINE
+    INVOCATION_DEADLINE = (
+        time.monotonic() + context.get_remaining_time_in_millis() / 1000
+    )
     SESSION = requests.Session()
     SESSION.auth = HTTPDigestAuth(OPENCAST_API_USER, OPENCAST_API_PASSWORD)
     SESSION.headers.update(
@@ -125,6 +164,8 @@ def handler(event, context):
             reason = "Unable to reach Opencast."
         elif sys.exc_info()[0] == InvalidOpencastSeriesId:
             reason = "Invalid Opencast series id."
+        elif sys.exc_info()[0] == InsufficientTimeError:
+            reason = "Not enough time left to ingest; will retry."
         raise
     finally:
         if upload_data and "zip_id" in upload_data and final_status:
@@ -445,7 +486,9 @@ class Upload:
             ("zoomRecordingTimes", (None, self.recording_times)),
         )
         params.extend(file_params)
-        resp = oc_api_request("POST", endpoint, files=params)
+        resp = oc_api_request(
+            "POST", endpoint, files=params, timeout=ingest_timeout()
+        )
         logger.debug({"addMediaPackage": resp.text})
         self.workflow_xml = resp.text
 

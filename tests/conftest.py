@@ -30,6 +30,7 @@ def handler(mocker, aws_request_id):
     def _handler(func_module, event, context=None):
         if context is None:
             context = mocker.Mock(aws_request_id=aws_request_id)
+            context.get_remaining_time_in_millis.return_value = 900_000
         else:
             context.aws_request_id = aws_request_id
         return getattr(func_module, "handler")(event, context)
