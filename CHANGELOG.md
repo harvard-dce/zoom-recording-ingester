@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     (10s / 60s), now also the default in `oc_api_request`. The Opencast
     `addMediaPackage` ingest overrides it with a 780s read timeout,
     because Opencast fetches the tracks before it responds.
+- The downloader closes and drops its cached Zoom download response after
+  a failed or invalid transfer, so a retry starts a new download instead
+  of reusing the failed one.
 
 ## [4.5.1 - 2026-09-02]
 

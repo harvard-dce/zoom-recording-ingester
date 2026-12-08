@@ -621,6 +621,16 @@ class ZoomFile:
 
         return self._stream
 
+    def reset_stream(self):
+        """
+        Close and forget the cached download response, so the next access
+        to self.stream (e.g. a retry in upload_to_s3) opens a new download
+        instead of reusing a failed or consumed one.
+        """
+        stream = self.__dict__.pop("_stream", None)
+        if stream is not None:
+            stream.close()
+
     @property
     def file_extension(self):
         return Path(self.zoom_filename).suffix[1:]
@@ -702,11 +712,12 @@ class ZoomFile:
                 Key=self.s3_filename,
                 UploadId=mpu["UploadId"],
             )
+            self.reset_stream()
             raise RetryableDownloadError()
 
         if self.file_extension == "mp4":
             if not self.valid_mp4_file():
-                self.stream.close()
+                self.reset_stream()
                 raise RetryableDownloadError("MP4 failed to transfer.")
 
-        self.stream.close()
+        self.reset_stream()

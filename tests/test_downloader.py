@@ -3,6 +3,7 @@ import os
 import json
 from os.path import dirname, join
 import pytest
+import requests
 import requests_mock
 from datetime import datetime, timedelta
 from pytz import timezone
@@ -856,3 +857,46 @@ def test_zoom_filename_ext(mocker, zoomfile):
     ]:
         zoomfile._zoom_filename = filename
         assert zoomfile.file_extension == expected
+
+
+@pytest.fixture
+def failing_zoomfile(mocker):
+    file = downloader.ZoomFile(
+        {"meeting_uuid": 1, "recording_id": 2, "recording_type": "speaker"}, 0
+    )
+    file._zoom_filename = "zoom_file.mp4"
+    mocker.patch.object(
+        downloader.ZoomFile,
+        "s3_filename",
+        new_callable=PropertyMock,
+        return_value="key.mp4",
+    )
+    mocker.patch.object(downloader, "s3")
+    return file
+
+
+def test_stream_reset_after_failed_download(mocker, failing_zoomfile):
+    # a timeout while streaming must not leave the failed response cached,
+    # or the retry in upload_to_s3 would reuse it
+    failed = mocker.Mock()
+    failed.iter_content.side_effect = requests.exceptions.ConnectionError(
+        "Read timed out."
+    )
+    failing_zoomfile._stream = failed
+    with pytest.raises(downloader.RetryableDownloadError):
+        failing_zoomfile.stream_file_to_s3()
+    failed.close.assert_called_once()
+    assert not hasattr(failing_zoomfile, "_stream")
+
+
+def test_stream_reset_after_invalid_mp4(mocker, failing_zoomfile):
+    consumed = mocker.Mock()
+    consumed.iter_content.return_value = iter([b"chunk"])
+    failing_zoomfile._stream = consumed
+    mocker.patch.object(
+        downloader.ZoomFile, "valid_mp4_file", return_value=False
+    )
+    with pytest.raises(downloader.RetryableDownloadError):
+        failing_zoomfile.stream_file_to_s3()
+    consumed.close.assert_called_once()
+    assert not hasattr(failing_zoomfile, "_stream")
